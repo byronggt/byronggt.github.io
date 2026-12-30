@@ -1,0 +1,237 @@
+---
+title: "Guía paso a paso: análisis de regresión para ciprés"
+lang: es
+output:
+  html_document:
+    toc: false
+    theme: null
+    highlight: null
+    self_contained: true
+    keep_md: true
+---
+
+Esta guía reproduce y explica el análisis del script original con los datos proporcionados. Explora la relación del volumen con el diámetro y la altura, ajusta modelos y revisa sus supuestos. Los resultados y gráficos se calculan al generar el informe.
+
+## Contenido
+
+1. [Preparación](#preparacion)
+2. [Carga y revisión de datos](#datos)
+3. [Exploración gráfica](#exploracion)
+4. [Regresión lineal simple](#lineal)
+5. [Diagnóstico del modelo](#diagnostico)
+6. [Modelo de potencia](#potencia)
+7. [Modelo con diámetro y altura](#diametro-altura)
+8. [Modelos polinomiales y comparación](#polinomiales)
+9. [Intervalos de confianza y predicción](#intervalos)
+10. [Generación y publicación del HTML](#publicacion)
+
+<a id="preparacion"></a>
+## 1. Preparación
+
+Se necesita R, los paquetes `readxl`, `knitr` y `rmarkdown`, y Pandoc (incluido en muchas instalaciones de RStudio). Si faltan los paquetes, instalarlos una vez desde la consola:
+
+```r
+install.packages(c("readxl", "knitr", "rmarkdown"))
+```
+
+Coloque `cipres.co.xlsx` en la misma carpeta que esta guía. Debe contener las columnas numéricas `diametro`, `altura` y `volumen`. Use unidades consistentes; el ejemplo de predicción supone que el diámetro está expresado en centímetros.
+
+Los bloques siguientes se ejecutan al generar el informe. También puede ejecutarlos en orden desde RStudio; para ello establezca primero el directorio de trabajo en la carpeta de la guía.
+
+```{r configuracion}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+<a id="datos"></a>
+## 2. Carga y revisión de datos
+
+Leemos la hoja de cálculo y comprobamos que existan las variables necesarias, que sean numéricas y que sus valores sean positivos y finitos. La positividad es necesaria para los modelos logarítmicos posteriores. Si una comprobación falla, corrija el archivo antes de continuar.
+
+```{r cargar-datos}
+library(readxl)
+
+cipres.co <- read_excel("cipres.co.xlsx")
+variables <- c("diametro", "altura", "volumen")
+
+if (!all(variables %in% names(cipres.co))) {
+  stop("El archivo debe contener las columnas diametro, altura y volumen.")
+}
+if (!all(vapply(cipres.co[variables], is.numeric, logical(1)))) {
+  stop("Las columnas diametro, altura y volumen deben ser numéricas.")
+}
+if (nrow(cipres.co) == 0 ||
+    any(!is.finite(as.matrix(cipres.co[variables]))) ||
+    any(as.matrix(cipres.co[variables]) <= 0)) {
+  stop("Las variables deben contener valores positivos y finitos, sin faltantes.")
+}
+
+head(cipres.co)
+summary(cipres.co[variables])
+```
+
+La tabla contiene `r nrow(cipres.co)` observaciones y las tres variables pasan las comprobaciones anteriores. El diámetro varía entre `r min(cipres.co$diametro)` y `r max(cipres.co$diametro)`. Revise los rangos y posibles valores atípicos; no se eliminan observaciones automáticamente, pues cualquier corrección requiere revisar su origen.
+
+<a id="exploracion"></a>
+## 3. Exploración gráfica
+
+Los diagramas permiten examinar la forma, la dispersión y posibles observaciones inusuales antes de ajustar modelos.
+
+```{r exploracion}
+plot(volumen ~ diametro, data = cipres.co,
+     xlab = "Diámetro", ylab = "Volumen")
+plot(volumen ~ altura, data = cipres.co,
+     xlab = "Altura", ylab = "Volumen")
+```
+
+En los datos proporcionados, la relación entre diámetro y volumen presenta curvatura y la dispersión del volumen aumenta en diámetros mayores. Esto sugiere que una recta en la escala original podría no describir bien toda la relación.
+
+<a id="lineal"></a>
+## 4. Regresión lineal simple
+
+El modelo expresa el volumen como una función lineal del diámetro: volumen = intercepto + pendiente × diámetro + error. La pendiente representa el cambio esperado en el volumen medio por cada unidad adicional de diámetro, dentro del rango observado.
+
+```{r regresion-lineal}
+regsimple <- lm(volumen ~ diametro, data = cipres.co)
+summary(regsimple)
+
+cipres.co$pred <- fitted(regsimple)
+cipres.co$res <- residuals(regsimple)
+head(cipres.co)
+
+plot(volumen ~ diametro, data = cipres.co,
+     xlab = "Diámetro", ylab = "Volumen")
+abline(regsimple, col = "blue", lwd = 2)
+```
+
+El modelo estimado es volumen = `r round(coef(regsimple)[1], 4)` + `r round(coef(regsimple)[2], 4)` × diámetro. Su R² es `r round(summary(regsimple)$r.squared, 3)`: el modelo explica esa proporción de la variación observada del volumen en la escala original. Un R² alto por sí solo no demuestra que el modelo sea apropiado. El intercepto negativo no debe interpretarse como un volumen real para diámetros fuera del rango observado.
+
+<a id="diagnostico"></a>
+## 5. Diagnóstico del modelo
+
+El gráfico de residuos frente a valores ajustados ayuda a detectar curvatura o cambios en la dispersión. El gráfico Q-Q permite examinar la distribución de los residuos. La independencia depende también de cómo se obtuvieron los datos y no puede establecerse solo con estos gráficos.
+
+La prueba de Shapiro-Wilk complementa el gráfico Q-Q; su valor p no prueba por sí solo la normalidad. R la admite entre 3 y 5000 residuos y necesita que no sean todos idénticos.
+
+```{r diagnostico-lineal}
+revisar_modelo <- function(modelo) {
+  plot(modelo, which = 1:2)
+  residuos <- residuals(modelo)
+  if (length(residuos) >= 3 && length(residuos) <= 5000 &&
+      all(is.finite(residuos)) && length(unique(residuos)) > 1) {
+    print(shapiro.test(residuos))
+  } else {
+    message("No se aplicó Shapiro-Wilk: revise el número y la variación de los residuos.")
+  }
+}
+
+revisar_modelo(regsimple)
+```
+
+Los diagnósticos de los modelos transformados se interpretan en la escala logarítmica de la respuesta.
+
+Para el modelo lineal, el gráfico de residuos muestra curvatura y mayor dispersión para valores ajustados altos. El valor p de Shapiro-Wilk es `r format.pval(shapiro.test(residuals(regsimple))$p.value, digits = 3)`, menor que 0.05. Hay evidencia contra la normalidad de los residuos; estos problemas obligan a interpretar con cautela los intervalos del modelo.
+
+<a id="potencia"></a>
+## 6. Modelo de potencia
+
+Al ajustar `log(volumen)` frente a `log(diametro)` se obtiene un modelo lineal en escala logarítmica. Al volver a la escala original, la curva tiene la forma volumen = a × diámetro^b, donde `a` es el exponencial del intercepto y `b` es la pendiente. R utiliza el logaritmo natural.
+
+```{r modelo-potencia}
+plot(log(volumen) ~ log(diametro), data = cipres.co,
+     xlab = "Logaritmo del diámetro", ylab = "Logaritmo del volumen")
+reg <- lm(log(volumen) ~ log(diametro), data = cipres.co)
+summary(reg)
+abline(reg, col = "red", lwd = 2)
+
+revisar_modelo(reg)
+
+a <- exp(coef(reg)[1])
+b <- coef(reg)[2]
+a
+b
+
+plot(volumen ~ diametro, data = cipres.co,
+     xlab = "Diámetro", ylab = "Volumen")
+curve(a * x^b, add = TRUE, col = "blue", lwd = 2)
+```
+
+La curva retrotransformada representa la predicción en la escala original sin corrección de sesgo; bajo errores normales en escala logarítmica corresponde a la mediana condicional, no necesariamente a la media.
+
+Con estos datos, la curva estimada es volumen = `r signif(a, 5)` × diámetro^`r round(b, 4)` y el R² en escala logarítmica es `r round(summary(reg)$r.squared, 3)`. La prueba de Shapiro-Wilk arroja un valor p de `r format.pval(shapiro.test(residuals(reg))$p.value, digits = 3)`, lo que indica evidencia contra la normalidad de sus residuos.
+
+<a id="diametro-altura"></a>
+## 7. Modelo con diámetro y altura
+
+El producto diámetro² × altura combina las dos mediciones en un solo predictor. Se ajusta el logaritmo del volumen frente al logaritmo de ese producto; no es un modelo con dos coeficientes independientes para diámetro y altura.
+
+```{r modelo-diametro-altura}
+reg1 <- lm(log(volumen) ~ log(diametro^2 * altura), data = cipres.co)
+summary(reg1)
+revisar_modelo(reg1)
+
+plot(log(volumen) ~ log(diametro^2 * altura), data = cipres.co,
+     xlab = "Logaritmo de diámetro² × altura",
+     ylab = "Logaritmo del volumen")
+abline(reg1, col = "red", lwd = 2)
+```
+
+El R² de este modelo en escala logarítmica es `r round(summary(reg1)$r.squared, 3)`. Su valor p de Shapiro-Wilk es `r format.pval(shapiro.test(residuals(reg1))$p.value, digits = 3)`, por lo que un buen ajuste global no elimina la necesidad de examinar los residuos y los posibles valores atípicos.
+
+<a id="polinomiales"></a>
+## 8. Modelos polinomiales y comparación
+
+Estos modelos agregan términos cuadrático y cúbico del logaritmo del diámetro. `I()` indica que las potencias deben evaluarse aritméticamente dentro de la fórmula de R.
+
+```{r modelos-polinomiales}
+reg2 <- lm(log(volumen) ~ log(diametro) + I(log(diametro)^2),
+           data = cipres.co)
+reg3 <- lm(log(volumen) ~ log(diametro) + I(log(diametro)^2) +
+             I(log(diametro)^3), data = cipres.co)
+
+summary(reg2)
+revisar_modelo(reg2)
+summary(reg3)
+revisar_modelo(reg3)
+AIC(reg2, reg3)
+```
+
+Entre modelos ajustados a las mismas observaciones y a la misma respuesta, un AIC menor indica mejor equilibrio relativo entre ajuste y complejidad. Aquí, el AIC del modelo cuadrático es `r round(AIC(reg2), 2)` y el del cúbico es `r round(AIC(reg3), 2)`: el cúbico es menor por `r round(AIC(reg2) - AIC(reg3), 2)` unidades. Esto favorece al cúbico entre estos dos modelos, pero no garantiza que sus supuestos se cumplan. Los valores p de Shapiro-Wilk son `r format.pval(shapiro.test(residuals(reg2))$p.value, digits = 3)` y `r format.pval(shapiro.test(residuals(reg3))$p.value, digits = 3)`, respectivamente; ambos indican evidencia contra la normalidad de los residuos. Considere también los gráficos y la parsimonia. No compare directamente el AIC de `regsimple`, cuya respuesta está en otra escala, con los de estos modelos.
+
+Para visualizar el modelo cúbico, se predice dentro del rango observado y se vuelve a la escala original. Las mismas cautelas sobre la retrotransformación se aplican aquí.
+
+```{r grafico-polinomial}
+plot(volumen ~ diametro, data = cipres.co, log = "xy",
+     xlab = "Diámetro", ylab = "Volumen")
+D <- exp(seq(log(min(cipres.co$diametro)),
+             log(max(cipres.co$diametro)), length.out = 100))
+volumen_estimado <- exp(predict(reg3, newdata = data.frame(diametro = D)))
+lines(D, volumen_estimado, col = "red", lwd = 2)
+```
+
+<a id="intervalos"></a>
+## 9. Intervalos de confianza y predicción
+
+Con el modelo lineal simple, el intervalo de confianza describe la incertidumbre sobre el volumen medio para un diámetro dado. El intervalo de predicción describe la incertidumbre para una nueva observación individual y suele ser más amplio.
+
+```{r intervalos}
+nuevo_arbol <- data.frame(diametro = 20.8)
+predict(regsimple, newdata = nuevo_arbol,
+        interval = "confidence", level = 0.95)
+predict(regsimple, newdata = nuevo_arbol,
+        interval = "prediction", level = 0.95)
+```
+
+El ejemplo supone diámetro en centímetros y está dentro del rango observado. La predicción puntual es `r round(predict(regsimple, newdata = nuevo_arbol)[1], 3)`; el límite inferior del intervalo de predicción es `r round(predict(regsimple, newdata = nuevo_arbol, interval = "prediction")[1, "lwr"], 3)`. Un volumen negativo no es físicamente interpretable: junto con el diagnóstico de residuos, esto advierte que el intervalo lineal debe usarse con cautela. Extrapolar fuera del rango observado también puede producir resultados poco fiables.
+
+<a id="publicacion"></a>
+## 10. Generación y publicación del HTML
+
+Desde R, con el directorio de trabajo en la carpeta de la guía, ejecute:
+
+```r
+rmarkdown::render("guia-regresion.Rmd", encoding = "UTF-8")
+```
+
+Se generan `guia-regresion.md`, `guia-regresion.html` y una carpeta de imágenes utilizada por el Markdown. Conserve esa carpeta junto al Markdown para que se vean sus gráficos.
+
+El HTML es autocontenido y puede subirse a un repositorio o publicarse mediante GitHub Pages. Para que sea la página principal del sitio, puede renombrarse a `index.html` antes de subirlo.
