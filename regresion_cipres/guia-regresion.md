@@ -1,32 +1,50 @@
 ---
-title: "Guía paso a paso: análisis de regresión para ciprés"
+title: "Análisis de regresión con R"
+subtitle: "Guía paso a paso con datos de ciprés"
+author: "Dr. Byron González · [byrong.cc](http://byrong.cc)"
 lang: es
 output:
   html_document:
-    toc: false
-    theme: null
-    highlight: null
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+    number_sections: true
+    theme: flatly
+    highlight: tango
+    code_download: true
     self_contained: true
     keep_md: true
 ---
 
+
+
+<details>
+<summary>Contenido para la versión Markdown</summary>
+
+1. [Introducción](#introduccion)
+2. [Preparación](#preparacion)
+3. [Carga y revisión de datos](#datos)
+4. [Exploración gráfica](#exploracion)
+5. [Regresión lineal simple](#lineal)
+6. [Diagnóstico del modelo](#diagnostico)
+7. [Modelo de potencia](#potencia)
+8. [Modelo con diámetro y altura](#diametro-altura)
+9. [Modelos polinomiales y comparación](#polinomiales)
+10. [Intervalos de confianza y predicción](#intervalos)
+11. [Generación y publicación del HTML](#publicacion)
+
+</details>
+
+<a id="introduccion"></a>
+
+# Introducción
+
 Esta guía reproduce y explica el análisis del script original con los datos proporcionados. Explora la relación del volumen con el diámetro y la altura, ajusta modelos y revisa sus supuestos. Los resultados y gráficos se calculan al generar el informe.
 
-## Contenido
-
-1. [Preparación](#preparacion)
-2. [Carga y revisión de datos](#datos)
-3. [Exploración gráfica](#exploracion)
-4. [Regresión lineal simple](#lineal)
-5. [Diagnóstico del modelo](#diagnostico)
-6. [Modelo de potencia](#potencia)
-7. [Modelo con diámetro y altura](#diametro-altura)
-8. [Modelos polinomiales y comparación](#polinomiales)
-9. [Intervalos de confianza y predicción](#intervalos)
-10. [Generación y publicación del HTML](#publicacion)
-
 <a id="preparacion"></a>
-## 1. Preparación
+
+# Preparación
 
 Se necesita R, los paquetes `readxl`, `knitr` y `rmarkdown`, y Pandoc (incluido en muchas instalaciones de RStudio). Si faltan los paquetes, instalarlos una vez desde la consola:
 
@@ -38,13 +56,9 @@ Coloque `cipres.co.xlsx` en la misma carpeta que esta guía. Debe contener las c
 
 Los bloques siguientes se ejecutan al generar el informe. También puede ejecutarlos en orden desde RStudio; para ello establezca primero el directorio de trabajo en la carpeta de la guía.
 
-
-``` r
-knitr::opts_chunk$set(echo = TRUE)
-```
-
 <a id="datos"></a>
-## 2. Carga y revisión de datos
+
+# Carga y revisión de datos
 
 Leemos la hoja de cálculo y comprobamos que existan las variables necesarias, que sean numéricas y que sus valores sean positivos y finitos. La positividad es necesaria para los modelos logarítmicos posteriores. Si una comprobación falla, corrija el archivo antes de continuar.
 
@@ -99,7 +113,8 @@ summary(cipres.co[variables])
 La tabla contiene 639 observaciones y las tres variables pasan las comprobaciones anteriores. El diámetro varía entre 1.5 y 66. Revise los rangos y posibles valores atípicos; no se eliminan observaciones automáticamente, pues cualquier corrección requiere revisar su origen.
 
 <a id="exploracion"></a>
-## 3. Exploración gráfica
+
+# Exploración gráfica
 
 Los diagramas permiten examinar la forma, la dispersión y posibles observaciones inusuales antes de ajustar modelos.
 
@@ -109,19 +124,20 @@ plot(volumen ~ diametro, data = cipres.co,
      xlab = "Diámetro", ylab = "Volumen")
 ```
 
-![](guia-regresion_files/figure-html/exploracion-1.png)<!-- -->
+<img src="guia-regresion_files/figure-html/exploracion-1.png" alt="" style="display: block; margin: auto;" />
 
 ``` r
 plot(volumen ~ altura, data = cipres.co,
      xlab = "Altura", ylab = "Volumen")
 ```
 
-![](guia-regresion_files/figure-html/exploracion-2.png)<!-- -->
+<img src="guia-regresion_files/figure-html/exploracion-2.png" alt="" style="display: block; margin: auto;" />
 
 En los datos proporcionados, la relación entre diámetro y volumen presenta curvatura y la dispersión del volumen aumenta en diámetros mayores. Esto sugiere que una recta en la escala original podría no describir bien toda la relación.
 
 <a id="lineal"></a>
-## 4. Regresión lineal simple
+
+# Regresión lineal simple
 
 El modelo expresa el volumen como una función lineal del diámetro: volumen = intercepto + pendiente × diámetro + error. La pendiente representa el cambio esperado en el volumen medio por cada unidad adicional de diámetro, dentro del rango observado.
 
@@ -176,12 +192,13 @@ plot(volumen ~ diametro, data = cipres.co,
 abline(regsimple, col = "blue", lwd = 2)
 ```
 
-![](guia-regresion_files/figure-html/regresion-lineal-1.png)<!-- -->
+<img src="guia-regresion_files/figure-html/regresion-lineal-1.png" alt="" style="display: block; margin: auto;" />
 
 El modelo estimado es volumen = -0.5255 + 0.0388 × diámetro. Su R² es 0.855: el modelo explica esa proporción de la variación observada del volumen en la escala original. Un R² alto por sí solo no demuestra que el modelo sea apropiado. El intercepto negativo no debe interpretarse como un volumen real para diámetros fuera del rango observado.
 
 <a id="diagnostico"></a>
-## 5. Diagnóstico del modelo
+
+# Diagnóstico del modelo
 
 El gráfico de residuos frente a valores ajustados ayuda a detectar curvatura o cambios en la dispersión. El gráfico Q-Q permite examinar la distribución de los residuos. La independencia depende también de cómo se obtuvieron los datos y no puede establecerse solo con estos gráficos.
 
@@ -203,7 +220,7 @@ revisar_modelo <- function(modelo) {
 revisar_modelo(regsimple)
 ```
 
-![](guia-regresion_files/figure-html/diagnostico-lineal-1.png)<!-- -->![](guia-regresion_files/figure-html/diagnostico-lineal-2.png)<!-- -->
+<img src="guia-regresion_files/figure-html/diagnostico-lineal-1.png" alt="" style="display: block; margin: auto;" /><img src="guia-regresion_files/figure-html/diagnostico-lineal-2.png" alt="" style="display: block; margin: auto;" />
 
 ```
 ## 
@@ -218,7 +235,8 @@ Los diagnósticos de los modelos transformados se interpretan en la escala logar
 Para el modelo lineal, el gráfico de residuos muestra curvatura y mayor dispersión para valores ajustados altos. El valor p de Shapiro-Wilk es <2e-16, menor que 0.05. Hay evidencia contra la normalidad de los residuos; estos problemas obligan a interpretar con cautela los intervalos del modelo.
 
 <a id="potencia"></a>
-## 6. Modelo de potencia
+
+# Modelo de potencia
 
 Al ajustar `log(volumen)` frente a `log(diametro)` se obtiene un modelo lineal en escala logarítmica. Al volver a la escala original, la curva tiene la forma volumen = a × diámetro^b, donde `a` es el exponencial del intercepto y `b` es la pendiente. R utiliza el logaritmo natural.
 
@@ -255,13 +273,13 @@ summary(reg)
 abline(reg, col = "red", lwd = 2)
 ```
 
-![](guia-regresion_files/figure-html/modelo-potencia-1.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelo-potencia-1.png" alt="" style="display: block; margin: auto;" />
 
 ``` r
 revisar_modelo(reg)
 ```
 
-![](guia-regresion_files/figure-html/modelo-potencia-2.png)<!-- -->![](guia-regresion_files/figure-html/modelo-potencia-3.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelo-potencia-2.png" alt="" style="display: block; margin: auto;" /><img src="guia-regresion_files/figure-html/modelo-potencia-3.png" alt="" style="display: block; margin: auto;" />
 
 ```
 ## 
@@ -297,14 +315,15 @@ plot(volumen ~ diametro, data = cipres.co,
 curve(a * x^b, add = TRUE, col = "blue", lwd = 2)
 ```
 
-![](guia-regresion_files/figure-html/modelo-potencia-4.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelo-potencia-4.png" alt="" style="display: block; margin: auto;" />
 
 La curva retrotransformada representa la predicción en la escala original sin corrección de sesgo; bajo errores normales en escala logarítmica corresponde a la mediana condicional, no necesariamente a la media.
 
-Con estos datos, la curva estimada es volumen = 4.5737\times 10^{-4} × diámetro^2.0616 y el R² en escala logarítmica es 0.923. La prueba de Shapiro-Wilk arroja un valor p de <2e-16, lo que indica evidencia contra la normalidad de sus residuos.
+Con estos datos, la curva estimada es volumen = 0.00045737 × diámetro^2.0616 y el R² en escala logarítmica es 0.923. La prueba de Shapiro-Wilk arroja un valor p de <2e-16, lo que indica evidencia contra la normalidad de sus residuos.
 
 <a id="diametro-altura"></a>
-## 7. Modelo con diámetro y altura
+
+# Modelo con diámetro y altura
 
 El producto diámetro² × altura combina las dos mediciones en un solo predictor. Se ajusta el logaritmo del volumen frente al logaritmo de ese producto; no es un modelo con dos coeficientes independientes para diámetro y altura.
 
@@ -339,7 +358,7 @@ summary(reg1)
 revisar_modelo(reg1)
 ```
 
-![](guia-regresion_files/figure-html/modelo-diametro-altura-1.png)<!-- -->![](guia-regresion_files/figure-html/modelo-diametro-altura-2.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelo-diametro-altura-1.png" alt="" style="display: block; margin: auto;" /><img src="guia-regresion_files/figure-html/modelo-diametro-altura-2.png" alt="" style="display: block; margin: auto;" />
 
 ```
 ## 
@@ -356,12 +375,13 @@ plot(log(volumen) ~ log(diametro^2 * altura), data = cipres.co,
 abline(reg1, col = "red", lwd = 2)
 ```
 
-![](guia-regresion_files/figure-html/modelo-diametro-altura-3.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelo-diametro-altura-3.png" alt="" style="display: block; margin: auto;" />
 
 El R² de este modelo en escala logarítmica es 0.983. Su valor p de Shapiro-Wilk es <2e-16, por lo que un buen ajuste global no elimina la necesidad de examinar los residuos y los posibles valores atípicos.
 
 <a id="polinomiales"></a>
-## 8. Modelos polinomiales y comparación
+
+# Modelos polinomiales y comparación
 
 Estos modelos agregan términos cuadrático y cúbico del logaritmo del diámetro. `I()` indica que las potencias deben evaluarse aritméticamente dentro de la fórmula de R.
 
@@ -402,7 +422,7 @@ summary(reg2)
 revisar_modelo(reg2)
 ```
 
-![](guia-regresion_files/figure-html/modelos-polinomiales-1.png)<!-- -->![](guia-regresion_files/figure-html/modelos-polinomiales-2.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelos-polinomiales-1.png" alt="" style="display: block; margin: auto;" /><img src="guia-regresion_files/figure-html/modelos-polinomiales-2.png" alt="" style="display: block; margin: auto;" />
 
 ```
 ## 
@@ -444,7 +464,7 @@ summary(reg3)
 revisar_modelo(reg3)
 ```
 
-![](guia-regresion_files/figure-html/modelos-polinomiales-3.png)<!-- -->![](guia-regresion_files/figure-html/modelos-polinomiales-4.png)<!-- -->
+<img src="guia-regresion_files/figure-html/modelos-polinomiales-3.png" alt="" style="display: block; margin: auto;" /><img src="guia-regresion_files/figure-html/modelos-polinomiales-4.png" alt="" style="display: block; margin: auto;" />
 
 ```
 ## 
@@ -478,10 +498,11 @@ volumen_estimado <- exp(predict(reg3, newdata = data.frame(diametro = D)))
 lines(D, volumen_estimado, col = "red", lwd = 2)
 ```
 
-![](guia-regresion_files/figure-html/grafico-polinomial-1.png)<!-- -->
+<img src="guia-regresion_files/figure-html/grafico-polinomial-1.png" alt="" style="display: block; margin: auto;" />
 
 <a id="intervalos"></a>
-## 9. Intervalos de confianza y predicción
+
+# Intervalos de confianza y predicción
 
 Con el modelo lineal simple, el intervalo de confianza describe la incertidumbre sobre el volumen medio para un diámetro dado. El intervalo de predicción describe la incertidumbre para una nueva observación individual y suele ser más amplio.
 
@@ -510,7 +531,8 @@ predict(regsimple, newdata = nuevo_arbol,
 El ejemplo supone diámetro en centímetros y está dentro del rango observado. La predicción puntual es 0.282; el límite inferior del intervalo de predicción es -0.065. Un volumen negativo no es físicamente interpretable: junto con el diagnóstico de residuos, esto advierte que el intervalo lineal debe usarse con cautela. Extrapolar fuera del rango observado también puede producir resultados poco fiables.
 
 <a id="publicacion"></a>
-## 10. Generación y publicación del HTML
+
+# Generación y publicación del HTML
 
 Desde R, con el directorio de trabajo en la carpeta de la guía, ejecute:
 
